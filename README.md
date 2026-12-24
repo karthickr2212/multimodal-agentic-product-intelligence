@@ -65,3 +65,25 @@ Top K: 5
 These are preliminary results obtained using the first 100 eligible queries
 from a 2,000-product subset. The baseline will be compared against
 image embeddings, semantic text embeddings, and multimodal fusion.
+
+## Baseline Evaluation - CLIP Image Retrieval
+
+Model: openai/clip-vit-base-patch32
+
+Catalogue subset: 2,000 products
+Evaluation queries: 100
+Embedding dimension: 512
+Similarity: Cosine similarity
+Top K: 5
+
+| Metric | Score |
+|--------|-------|
+| Hit Rate@5 | 0.8600 |
+| Precision@5 | 0.2380 |
+| Recall@5 | 0.8292 |
+| MRR | 0.8287 |
+
+CLIP image retrieval performed slightly worse than TF-IDF title
+retrieval on this preliminary evaluation set. This suggests that
+product titles contain useful identifying information. Combining
+text and image representations may improve retrieval performance.

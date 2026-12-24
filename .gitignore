@@ -30,3 +30,6 @@ data/processed/
 # Logs
 *.log
 logs/
+
+*.npy
+
