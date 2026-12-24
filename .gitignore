@@ -1,0 +1,32 @@
+
+# Python
+__pycache__/
+*.pyc
+myenv/
+venv/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Dataset
+data/raw/
+data/processed/
+
+# Model files
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# Notebooks
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+logs/
