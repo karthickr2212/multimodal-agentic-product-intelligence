@@ -45,3 +45,23 @@ https://www.kaggle.com/competitions/shopee-product-matching/data
 - Agentic workflow and tool calling
 - RAG-based explanations
 - Evaluation and guardrails
+
+## Baseline Evaluation - TF-IDF
+
+Dataset: Shopee Product Matching
+
+Catalogue subset: 2,000 products
+Evaluation queries: 100
+Retrieval: TF-IDF + Cosine Similarity
+Top K: 5
+
+| Metric | Score |
+|--------|-------|
+| Hit Rate@5 | 0.9600 |
+| Precision@5 | 0.2740 |
+| Recall@5 | 0.9425 |
+| MRR | 0.8839 |
+
+These are preliminary results obtained using the first 100 eligible queries
+from a 2,000-product subset. The baseline will be compared against
+image embeddings, semantic text embeddings, and multimodal fusion.
