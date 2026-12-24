@@ -87,3 +87,28 @@ CLIP image retrieval performed slightly worse than TF-IDF title
 retrieval on this preliminary evaluation set. This suggests that
 product titles contain useful identifying information. Combining
 text and image representations may improve retrieval performance.
+
+## Day 6 - Audio-Based Product Retrieval
+
+Implemented audio-based product retrieval using Faster-Whisper
+and CLIP text embeddings.
+
+Pipeline:
+- Accept audio query
+- Convert speech to text using Faster-Whisper
+- Generate 512-dimensional CLIP text embedding
+- Compare against catalogue embeddings using cosine similarity
+- Retrieve top 5 matching products
+
+Tested with 2,000 catalogue products.
+
+Example query:
+"Find a women's black handbag with shoulder strap."
+
+Successfully retrieved semantically similar handbag and
+crossbody bag products.
+
+Current limitations:
+- Speech transcription errors
+- Multilingual catalogue challenges
+- Semantic similarity does not guarantee exact product matching

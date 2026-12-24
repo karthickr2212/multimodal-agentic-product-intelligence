@@ -12,3 +12,4 @@ pytest
 tqdm
 torch
 transformers
+faster-whisper
