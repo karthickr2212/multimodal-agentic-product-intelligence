@@ -34,3 +34,4 @@ logs/
 *.npy
 data/video/
 *.npy
+.env

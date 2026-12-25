@@ -13,3 +13,6 @@ tqdm
 torch
 transformers
 faster-whisper
+
+anthropic
+python-dotenv

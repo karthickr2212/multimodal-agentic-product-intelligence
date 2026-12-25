@@ -139,3 +139,14 @@ Current limitations:
 - Background and unrelated objects may affect retrieval
 - External test videos do not provide exact-match ground truth
 - No temporal action understanding
+
+## Day 8 – Tool Calling AI Agent
+
+- Integrated Anthropic Claude API.
+- Converted CLIP text retrieval into a reusable tool.
+- Registered retrieval tool using a JSON input schema.
+- Implemented LLM-based tool selection.
+- Implemented the complete tool-calling execution loop.
+- Generated grounded natural language responses using
+  retrieved catalogue data.
+- Successfully tested end-to-end product retrieval.
