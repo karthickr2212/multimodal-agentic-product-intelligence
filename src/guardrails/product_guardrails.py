@@ -4,7 +4,7 @@ import re
 
 # Preliminary threshold for experimentation.
 # This is NOT a calibrated match probability.
-SIMILARITY_THRESHOLD = 0.75
+SIMILARITY_THRESHOLD = 0.85
 
 MAX_QUERY_LENGTH = 500
 
