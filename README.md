@@ -161,3 +161,35 @@ Current limitations:
 - Reduced redundant tool executions through prompt
   optimization.
 - Successfully tested both retrieval paths.
+
+## Day 10 – RAG Pipeline
+
+Implemented an explicit LangGraph-based Retrieval-Augmented
+Generation pipeline for grounded product recommendations.
+
+Architecture:
+- User query
+- CLIP text embedding
+- Semantic catalogue retrieval
+- Top-5 evidence retrieval
+- Claude grounded generation
+
+Features:
+- Mandatory retrieval before generation
+- Evidence-based product recommendations
+- Handling of missing catalogue information
+- LLM token usage tracking
+- Fixed LangGraph workflow
+
+Limitations:
+- Text-based retrieval only
+- Limited catalogue metadata
+- No automated grounding evaluation yet
+
+### Grounding Test
+
+Query: Find a women's handbag under 500 rupees.
+
+The pipeline correctly identified missing pricing metadata,
+rejected unsupported price claims, detected an irrelevant
+retrieved product, and highlighted catalogue language mismatch.
