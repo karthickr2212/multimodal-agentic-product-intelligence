@@ -193,3 +193,28 @@ Query: Find a women's handbag under 500 rupees.
 The pipeline correctly identified missing pricing metadata,
 rejected unsupported price claims, detected an irrelevant
 retrieved product, and highlighted catalogue language mismatch.
+
+## Day 11 – Guardrails
+
+Implemented programmatic guardrails for the RAG pipeline.
+
+### Features
+
+- User input validation
+- Similarity threshold filtering
+- Missing pricing metadata detection
+- Generated product ID validation
+- Automatic abstention
+- Human-review decision routing
+- LLM token consumption optimization
+
+### Test Results
+
+| Scenario | Result | Tokens |
+|---|---|---:|
+| Missing price metadata | Insufficient evidence | 0 |
+| Valid product query | Human review | 831 |
+| Empty query | Invalid input | 0 |
+
+The current similarity threshold of 0.75 is experimental
+and requires calibration using labeled evaluation data.
