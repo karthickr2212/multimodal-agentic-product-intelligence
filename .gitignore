@@ -35,3 +35,4 @@ logs/
 data/video/
 *.npy
 .env
+data/feedback/
