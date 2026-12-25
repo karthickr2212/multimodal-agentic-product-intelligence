@@ -112,3 +112,30 @@ Current limitations:
 - Speech transcription errors
 - Multilingual catalogue challenges
 - Semantic similarity does not guarantee exact product matching
+
+## Day 7 - Video-Based Product Retrieval
+
+Implemented video-based product retrieval using OpenCV
+and CLIP image embeddings.
+
+Pipeline:
+- Accept product video as input
+- Extract 5 evenly distributed video frames using OpenCV
+- Generate 512-dimensional CLIP embeddings for each frame
+- Aggregate frame embeddings using mean pooling
+- Normalize the video-level embedding
+- Compare against catalogue image embeddings
+- Retrieve top 5 visually similar products
+
+Test results:
+- Total video frames: 237
+- Extracted frames: 5
+- Catalogue products: 2,000
+- Top similarity score: 0.8481
+- Top 3 results were bag-related products
+
+Current limitations:
+- Requires clear product visibility
+- Background and unrelated objects may affect retrieval
+- External test videos do not provide exact-match ground truth
+- No temporal action understanding

@@ -32,4 +32,5 @@ data/processed/
 logs/
 
 *.npy
-
+data/video/
+*.npy
