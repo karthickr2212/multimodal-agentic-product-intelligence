@@ -150,3 +150,14 @@ Current limitations:
 - Generated grounded natural language responses using
   retrieved catalogue data.
 - Successfully tested end-to-end product retrieval.
+
+## Day 9 – LangGraph Multi-Tool Agent
+
+- Implemented a stateful LangGraph workflow.
+- Created an LLM reasoning node and tool execution node.
+- Implemented conditional tool routing.
+- Registered semantic product search and exact ID lookup.
+- Tested dynamic tool selection.
+- Reduced redundant tool executions through prompt
+  optimization.
+- Successfully tested both retrieval paths.

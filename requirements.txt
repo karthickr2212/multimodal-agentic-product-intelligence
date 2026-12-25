@@ -16,3 +16,5 @@ faster-whisper
 
 anthropic
 python-dotenv
+langgraph
+langchain-anthropic
