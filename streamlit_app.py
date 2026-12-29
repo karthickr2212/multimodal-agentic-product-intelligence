@@ -1,956 +1,453 @@
 import json
+import logging
+from pathlib import Path
 
 import streamlit as st
 
 from src.feedback.feedback_store import save_feedback
-
 from src.guardrails.product_guardrails import (
     MAX_QUERY_LENGTH,
     SIMILARITY_THRESHOLD,
     validate_query,
 )
 
-
-# --------------------------------
-# PAGE CONFIGURATION
-# --------------------------------
-
 st.set_page_config(
     page_title="Product Intelligence",
     page_icon="🔍",
-    layout="centered",
+    layout="wide",
 )
 
+logger = logging.getLogger(__name__)
+PROJECT_ROOT = Path(__file__).resolve().parent
+IMAGE_DIR = PROJECT_ROOT / "data" / "raw" / "train_images"
+CSV_PATH = PROJECT_ROOT / "data" / "raw" / "train.csv"
+NUM_PRODUCTS = 2000
 
-# --------------------------------
-# MODEL AND AGENT LOADERS
-# --------------------------------
+MODES = ["Direct Retrieval", "AI-Assisted Search", "Agentic Search"]
+DESCRIPTIONS = {
+    "Direct Retrieval": "Fast semantic search using local CLIP embeddings.",
+    "AI-Assisted Search": "Retrieve products, filter evidence, and generate a grounded answer.",
+    "Agentic Search": "Let the agent select tools and verify catalogue evidence.",
+}
+
 
 @st.cache_resource
 def load_retrieval_tool():
-
-    from src.tools.text_retrieval_tool import (
-        search_products_by_text
-    )
-
+    from src.tools.text_retrieval_tool import search_products_by_text
     return search_products_by_text
 
 
 @st.cache_resource
 def load_rag_pipeline():
-
-    from src.agents.rag_pipeline import (
-        rag_pipeline
-    )
-
+    from src.agents.rag_pipeline import rag_pipeline
     return rag_pipeline
 
 
 @st.cache_resource
 def load_dynamic_agent():
-
-    from src.agents.langgraph_agent import (
-        run_agent
-    )
-
+    from src.agents.langgraph_agent import run_agent
     return run_agent
 
 
-# --------------------------------
-# EXTRACT AGENT SEARCH RESULTS
-# --------------------------------
+def parse_output(output):
+    if isinstance(output, str):
+        try:
+            return json.loads(output)
+        except (json.JSONDecodeError, TypeError):
+            return output
+    return output
 
-def extract_agent_products(agent_result):
 
+def unique_products(products):
+    seen = set()
+    result = []
+    for product in products:
+        if not isinstance(product, dict):
+            continue
+        product_id = product.get("product_id")
+        if not product_id or product_id in seen:
+            continue
+        seen.add(product_id)
+        result.append(product)
+    return result
+
+
+def extract_agent_products(result):
     products = []
-
-    for tool in agent_result.get(
-        "tool_results",
-        []
-    ):
-
+    for tool in result.get("tool_results", []):
         if tool.get("tool_name") != "search_products":
             continue
-
-        result = tool.get("result")
-
-        if isinstance(result, str):
-
-            try:
-
-                result = json.loads(result)
-
-            except json.JSONDecodeError:
-
-                continue
-
-        if isinstance(result, list):
-
-            products.extend(result)
-
-    return products
+        if tool.get("status") == "error":
+            continue
+        output = parse_output(tool.get("result"))
+        if isinstance(output, list):
+            products.extend(output)
+    return unique_products(products)
 
 
-# --------------------------------
-# SESSION STATE
-# --------------------------------
+@st.cache_data(show_spinner=False)
+def load_catalogue_metadata():
+    """Map catalogue IDs to their original titles and image filenames."""
+    if not CSV_PATH.is_file():
+        logger.warning("Catalogue CSV not found: %s", CSV_PATH)
+        return {}
 
-defaults = {
+    import pandas as pd
 
-    "products": [],
-
-    "search_query": "",
-
-    "search_mode": "",
-
-    "search_id": 0,
-
-    "rag_result": None,
-
-    "submitted_feedback": set(),
-
-}
-
-
-for key, value in defaults.items():
-
-    if key not in st.session_state:
-
-        st.session_state[key] = value
-
-
-# --------------------------------
-# PRODUCT CARD
-# --------------------------------
-
-def show_product(
-    product,
-    index,
-    approved_ids,
-    search_mode
-):
-
-    score = float(
-        product["similarity_score"]
+    df = pd.read_csv(
+        CSV_PATH,
+        usecols=["posting_id", "title", "image"],
+        nrows=NUM_PRODUCTS,
     )
+    df["posting_id"] = df["posting_id"].astype(str)
+    return {
+        row.posting_id: {"title": row.title, "image": row.image}
+        for row in df.itertuples(index=False)
+    }
+
+
+def safe_image_path(image_name):
+    """Resolve only a local catalogue image filename."""
+    if not isinstance(image_name, str) or not image_name.strip():
+        return None
+    image_name = image_name.strip()
+    if Path(image_name).name != image_name or "\\\\" in image_name:
+        return None
+    if Path(image_name).suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
+        return None
+    root = IMAGE_DIR.resolve()
+    path = (root / image_name).resolve()
+    if not path.is_relative_to(root):
+        return None
+    return path if path.is_file() else None
+
+
+def show_product(product, index=None, verified=False, mode=None):
+    title = str(product.get("title") or "Title unavailable")
+    product_id = str(product.get("product_id") or "Unavailable")
+    score = product.get("similarity_score")
+    metadata = load_catalogue_metadata().get(product_id, {})
+    image_name = product.get("image") or metadata.get("image")
+    image_path = safe_image_path(image_name)
 
     with st.container(border=True):
-
-        st.markdown(
-            f"**{index}. {product['title']}**"
-        )
-
-        st.caption(
-            f"Product ID: {product['product_id']}"
-        )
-
-        st.write(
-            f"Similarity: {score:.4f}"
-        )
-
-        if search_mode == "AI-Assisted Search":
-
-            if product["product_id"] in approved_ids:
-
-                st.caption(
-                    "Passed AI evidence filter"
-                )
-
+        image_col, details = st.columns([1, 4])
+        with image_col:
+            if image_path is not None:
+                try:
+                    st.image(
+                        str(image_path),
+                        caption="Catalogue image",
+                        use_container_width=True,
+                    )
+                except (OSError, ValueError):
+                    logger.exception("Could not display image: %s", image_path)
+                    st.caption("Catalogue image could not be opened.")
             else:
+                st.caption("Catalogue image unavailable.")
 
-                st.caption(
-                    "Available for human review"
-                )
+        with details:
+            prefix = f"{index}. " if index is not None else ""
+            st.markdown(f"**{prefix}{title}**")
+            st.caption(f"Product ID: {product_id}")
 
-        elif search_mode == "Agentic Search":
+            if score is not None:
+                st.write(f"Similarity: **{float(score):.4f}**")
 
+            if image_name:
+                st.caption(f"Image filename: {image_name}")
+
+            if verified:
+                st.caption("Verified catalogue evidence · Human review recommended")
+            elif mode == "Direct Retrieval":
+                if score is not None:
+                    label = (
+                        "Above similarity threshold"
+                        if float(score) >= SIMILARITY_THRESHOLD
+                        else "Below similarity threshold"
+                    )
+                    st.caption(f"{label} · Review product details")
+            elif mode:
+                st.caption("Retrieved candidate · Not approved as AI evidence")
+
+
+def render_tool_output(output):
+    output = parse_output(output)
+    if isinstance(output, (dict, list)):
+        st.json(output)
+    elif output is None:
+        st.caption("No output recorded.")
+    else:
+        st.text(str(output))
+
+
+def show_agent_trace(result):
+    calls = result.get("tool_calls", [])
+    outputs = result.get("tool_results", [])
+    verified = result.get("approved_products", [])
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Selected calls", len(calls))
+    c2.metric("Tool results", len(outputs))
+    c3.metric("Verified products", len(verified))
+
+    if not calls and not outputs:
+        st.info("No tools were executed for this request.")
+        return
+
+    st.caption("Tool calls are matched to results by ID, not by list position.")
+    results_by_id = {
+        item.get("tool_call_id"): item
+        for item in outputs
+        if item.get("tool_call_id")
+    }
+    matched = set()
+
+    for index, call in enumerate(calls, 1):
+        call_id = call.get("tool_call_id")
+        output = results_by_id.get(call_id) if call_id else None
+        name = call.get("tool_name", "Unknown tool")
+        status = (output.get("status") or "unknown") if output else "No matching result"
+
+        with st.expander(f"Step {index} · {name} · {status}"):
+            st.caption(f"Tool call ID: {call_id or 'Not recorded'}")
+            left, right = st.columns(2)
+            with left:
+                st.markdown("**Input**")
+                st.json(call.get("arguments", {}))
+            with right:
+                st.markdown("**Output**")
+                if output is not None:
+                    render_tool_output(output.get("result"))
+                    matched.add(id(output))
+                else:
+                    st.warning("No matching tool result was recorded.")
+
+    unmatched = [item for item in outputs if id(item) not in matched]
+    if unmatched:
+        st.warning("Some tool results could not be matched to a recorded call.")
+        for item in unmatched:
             st.caption(
-                "Retrieved by agent tool — "
-                "verification recommended"
+                f"{item.get('tool_name', 'Unknown tool')} · "
+                f"{item.get('status') or 'unknown'}"
             )
-
-        elif score >= SIMILARITY_THRESHOLD:
-
-            st.caption(
-                "Passed similarity threshold"
-            )
-
-        else:
-
-            st.caption(
-                "Below similarity threshold — "
-                "review recommended"
-            )
+            render_tool_output(item.get("result"))
 
 
-# --------------------------------
-# APPLICATION HEADER
-# --------------------------------
+def show_feedback(products, search_id, query):
+    eligible = [
+        p for p in products
+        if p.get("product_id") and p.get("similarity_score") is not None
+    ]
+    if not eligible:
+        return
 
-st.title("🔍 Product Intelligence")
-
-st.caption(
-    "Multimodal and Agentic AI-powered "
-    "product discovery"
-)
-
-
-# --------------------------------
-# SEARCH INTERFACE
-# --------------------------------
-
-with st.form("search_form"):
-
-    search_mode = st.radio(
-
-        "Search mode",
-
-        [
-            "Direct Retrieval",
-            "AI-Assisted Search",
-            "Agentic Search",
-        ],
-
-        horizontal=True,
-
-    )
-
-    query = st.text_input(
-
-        "Describe the product or enter a product ID",
-
-        placeholder=(
-            "Women's black handbag with shoulder strap"
+    st.markdown("**Was a retrieved product relevant to your search?**")
+    selected_id = st.selectbox(
+        "Product",
+        options=[p["product_id"] for p in eligible],
+        format_func=lambda pid: next(
+            f"{p.get('title', 'Title unavailable')} · {pid}"
+            for p in eligible if p["product_id"] == pid
         ),
-
-        max_chars=MAX_QUERY_LENGTH,
-
+        key=f"feedback_product_{search_id}",
     )
+    selected = next(p for p in eligible if p["product_id"] == selected_id)
+    feedback_key = (search_id, selected_id)
+    already_saved = feedback_key in st.session_state.submitted_feedback
 
-    submitted = st.form_submit_button(
+    if already_saved:
+        st.success("Feedback already saved for this product and search.")
+        return
 
-        "Search products",
-
-        type="primary"
-
+    feedback = st.radio(
+        "Your feedback",
+        ["Match", "Not a match", "Unsure"],
+        index=None,
+        horizontal=True,
+        key=f"feedback_rating_{search_id}_{selected_id}",
     )
+    mapping = {"Match": "match", "Not a match": "not_match", "Unsure": "unsure"}
+
+    if st.button(
+        "Submit feedback",
+        disabled=feedback is None,
+        key=f"feedback_submit_{search_id}_{selected_id}",
+    ):
+        try:
+            save_feedback(
+                query=query,
+                product_id=selected_id,
+                similarity_score=selected["similarity_score"],
+                feedback=mapping[feedback],
+            )
+            st.session_state.submitted_feedback.add(feedback_key)
+            st.success("Feedback saved successfully.")
+        except Exception:
+            logger.exception("Feedback save failed")
+            st.error("Unable to save feedback. Check the application logs.")
 
 
-# --------------------------------
-# SEARCH EXECUTION
-# --------------------------------
+defaults = {
+    "products": [],
+    "search_query": "",
+    "search_mode": "",
+    "search_id": 0,
+    "search_result": None,
+    "submitted_feedback": set(),
+}
+for key, value in defaults.items():
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+st.title("Product Intelligence")
+st.caption("Search the catalogue, inspect AI decisions, and review product evidence.")
+
+with st.container(border=True):
+    mode = st.radio("Search mode", MODES, horizontal=True)
+    st.caption(DESCRIPTIONS[mode])
+    with st.form("search_form"):
+        query = st.text_input(
+            "Describe the product or enter a product ID",
+            placeholder="e.g. Women's black handbag with shoulder strap",
+            max_chars=MAX_QUERY_LENGTH,
+        )
+        submitted = st.form_submit_button("Search products", type="primary")
 
 if submitted:
-
     st.session_state.products = []
-
-    st.session_state.rag_result = None
-
+    st.session_state.search_result = None
     st.session_state.search_query = ""
-
     st.session_state.search_mode = ""
-
     st.session_state.search_id += 1
 
-
-    # Input validation
-
-    is_valid, message = validate_query(query)
-
-    if not is_valid:
-
+    valid, message = validate_query(query)
+    if not valid:
         st.warning(message)
-
     else:
-
         clean_query = query.strip()
-
         try:
-
-            with st.spinner(
-                "Searching the catalogue..."
-            ):
-
-                # ----------------------------
-                # MODE 1: DIRECT RETRIEVAL
-                # ----------------------------
-
-                if search_mode == "Direct Retrieval":
-
-                    products = load_retrieval_tool()(
-
-                        query=clean_query,
-
-                        top_k=5
-
-                    )
-
-
-                # ----------------------------
-                # MODE 2: AI-ASSISTED SEARCH
-                # ----------------------------
-
-                elif search_mode == "AI-Assisted Search":
-
+            with st.spinner("Searching the catalogue..."):
+                result = None
+                if mode == "Direct Retrieval":
+                    products = load_retrieval_tool()(query=clean_query, top_k=5)
+                elif mode == "AI-Assisted Search":
                     result = load_rag_pipeline().invoke({
-
                         "query": clean_query,
-
                         "raw_products": [],
-
                         "retrieved_products": [],
-
                         "answer": "",
-
                         "decision": "",
-
                         "reason": "",
-
                     })
+                    products = result.get("raw_products", [])
+                else:
+                    result = load_dynamic_agent()(clean_query)
+                    products = extract_agent_products(result)
 
-                    st.session_state.rag_result = result
-
-                    products = result.get(
-
-                        "raw_products",
-
-                        []
-
-                    )
-
-
-                # ----------------------------
-                # MODE 3: AGENTIC SEARCH
-                # ----------------------------
-
-                elif search_mode == "Agentic Search":
-
-                    agent = load_dynamic_agent()
-
-                    result = agent(clean_query)
-
-                    st.session_state.rag_result = result
-
-                    products = extract_agent_products(
-                        result
-                    )
-
-
-                # Store results
-
-                st.session_state.products = products
-
+                st.session_state.products = unique_products(products)
+                st.session_state.search_result = result
                 st.session_state.search_query = clean_query
-
-                st.session_state.search_mode = search_mode
-
-
-        except Exception as error:
-
-            st.session_state.products = []
-
-            st.session_state.rag_result = None
-
-            st.error(
-
-                "Search could not be completed. "
-
-                "Check the application logs."
-
-            )
-
-            print(f"Search error: {error}")
-
-
-# --------------------------------
-# RETRIEVE SESSION RESULTS
-# --------------------------------
+                st.session_state.search_mode = mode
+        except Exception:
+            logger.exception("Search failed")
+            st.error("Search could not be completed. Check the application logs.")
 
 products = st.session_state.products
-
-result = st.session_state.rag_result
-
-has_searched = bool(
-    st.session_state.search_query
-)
-
-is_agentic = (
-
-    st.session_state.search_mode
-
-    == "Agentic Search"
-
-)
-
-approved_products = (
-
-    result.get("retrieved_products", [])
-
-    if result is not None and not is_agentic
-
-    else []
-
-)
-
-approved_ids = {
-
-    p["product_id"]
-
-    for p in approved_products
-
-}
-
-
-# --------------------------------
-# DISPLAY SEARCH RESULTS
-# --------------------------------
-
-if has_searched:
-
-    st.divider()
-
-
-    # --------------------------------
-    # AGENT EXECUTION
-    # --------------------------------
-
-    if is_agentic and result is not None:
-
-        st.subheader("Agent execution")
-
-        tool_calls = result.get(
-
-            "tool_calls",
-
-            []
-
-        )
-
-        tool_results = result.get(
-
-            "tool_results",
-
-            []
-
-        )
-
-        col1, col2 = st.columns(2)
-
-        col1.metric(
-
-            "Tool calls",
-
-            len(tool_calls)
-
-        )
-
-        col2.metric(
-
-            "Execution mode",
-
-            "Dynamic"
-
-        )
-
-
-        with st.expander(
-
-            "View agent execution steps",
-
-            expanded=True
-
-        ):
-
-            if not tool_calls:
-
-                st.write(
-
-                    "No tools were executed."
-
-                )
-
-            for index, call in enumerate(
-
-                tool_calls,
-
-                start=1
-
-            ):
-
-                st.markdown(
-
-                    f"**Step {index}: "
-
-                    f"{call['tool_name']}**"
-
-                )
-
-                st.json(
-
-                    call["arguments"]
-
-                )
-
-
-    # --------------------------------
-    # AGENT RECOMMENDATION
-    # --------------------------------
-
-    if is_agentic and result is not None:
-
-        st.subheader("Agent recommendation")
-
-        st.caption(
-
-            "Agent-level guardrails are not "
-
-            "yet integrated. Verify the "
-
-            "recommendation against the "
-
-            "returned tool evidence."
-
-        )
-
-        st.write(
-
-            result.get("answer", "")
-
-        )
-
-
-        with st.expander(
-
-            "View raw tool evidence"
-
-        ):
-
-            if not tool_results:
-
-                st.write(
-
-                    "No tool evidence available."
-
-                )
-
-            for tool in tool_results:
-
-                st.markdown(
-
-                    f"**Tool: "
-
-                    f"{tool.get('tool_name')}**"
-
-                )
-
-                st.code(
-
-                    str(tool.get("result"))
-
-                )
-
-
-    # --------------------------------
-    # AI-ASSISTED RECOMMENDATION
-    # --------------------------------
-
-    if result is not None and not is_agentic:
-
-        st.subheader("AI recommendation")
-
-        if result.get("decision") == "human_review":
-
-            st.caption(
-
-                "Please verify product details "
-
-                "before making a decision."
-
-            )
-
-        st.write(
-
-            result.get("answer", "")
-
-        )
-
-        if not approved_products and products:
-
-            st.info(
-
-                "No candidates passed the "
-
-                "AI evidence filter. "
-
-                "You can still review the "
-
-                "retrieved products below."
-
-            )
-
-
-    # --------------------------------
-    # PRODUCT RESULTS
-    # --------------------------------
-
-    st.subheader("Product results")
-
-    st.caption(
-
-        f"Showing {len(products)} results for: "
-
-        f"{st.session_state.search_query}"
-
-    )
-
-    st.caption(
-
-        "Similarity scores are not "
-
-        "match probabilities."
-
-    )
-
-    if products:
-
-        for index, product in enumerate(
-
-            products,
-
-            start=1
-
-        ):
-
-            show_product(
-
-                product,
-
-                index,
-
-                approved_ids,
-
-                st.session_state.search_mode
-
-            )
-
-    elif is_agentic:
-
-        st.info(
-
-            "No similarity-ranked product "
-
-            "results were returned. "
-
-            "Check the agent recommendation "
-
-            "and raw tool evidence above."
-
-        )
-
-    else:
-
-        st.info(
-
-            "No products are available "
-
-            "for review."
-
-        )
-
-
-    # --------------------------------
-    # TECHNICAL DETAILS
-    # --------------------------------
-
-    with st.expander("Technical details"):
-
-        st.write(
-
-            f"Search mode: "
-
-            f"{st.session_state.search_mode}"
-
-        )
-
-        st.write(
-
-            f"Products retrieved: {len(products)}"
-
-        )
-
-        st.write(
-
-            f"Similarity threshold: "
-
-            f"{SIMILARITY_THRESHOLD:.2f}"
-
-        )
-
-        if is_agentic and result is not None:
-
-            st.write(
-
-                "Architecture: Dynamic "
-
-                "LangGraph tool-calling agent"
-
-            )
-
-            st.write(
-
-                f"Tool calls: "
-
-                f"{len(result.get('tool_calls', []))}"
-
-            )
-
-            st.write(
-
-                "Agent guardrails: "
-
-                "Pending integration"
-
-            )
-
-        elif result is not None:
-
-            st.write(
-
-                f"Guardrail decision: "
-
-                f"{result.get('decision', 'unknown')}"
-
-            )
-
-            st.write(
-
-                f"Reason: "
-
-                f"{result.get('reason', 'No reason provided.')}"
-
-            )
-
-            st.write(
-
-                f"Products approved: "
-
-                f"{len(approved_products)}"
-
-            )
-
-            if approved_products:
-
-                st.write("Approved evidence:")
-
-                for product in approved_products:
-
-                    st.write(
-
-                        f"- {product['product_id']} | "
-
-                        f"{product['title']} | "
-
-                        f"{float(product['similarity_score']):.4f}"
-
-                    )
-
-            else:
-
-                st.write("No approved evidence.")
-
-
-    # --------------------------------
-    # HUMAN FEEDBACK
-    # --------------------------------
-
-    if products:
-
-        with st.expander("Submit feedback"):
-
-            st.caption(
-
-                "Tell us whether a retrieved "
-
-                "product is relevant to your query."
-
-            )
-
-            selected_index = st.selectbox(
-
-                "Select a product",
-
-                range(len(products)),
-
-                format_func=lambda i: products[i]["title"],
-
-                key=f"product_{st.session_state.search_id}",
-
-            )
-
-            selected_product = products[
-
-                selected_index
-
-            ]
-
-            st.caption(
-
-                f"Product ID: "
-
-                f"{selected_product['product_id']} | "
-
-                f"Similarity: "
-
-                f"{float(selected_product['similarity_score']):.4f}"
-
-            )
-
-            feedback = st.radio(
-
-                "Is this product relevant?",
-
-                [
-
-                    "Match",
-
-                    "Not a match",
-
-                    "Unsure"
-
-                ],
-
-                index=None,
-
-                horizontal=True,
-
-                key=(
-
-                    f"feedback_"
-
-                    f"{st.session_state.search_id}_"
-
-                    f"{selected_product['product_id']}"
-
-                ),
-
-            )
-
-            mapping = {
-
-                "Match": "match",
-
-                "Not a match": "not_match",
-
-                "Unsure": "unsure",
-
-            }
-
-            feedback_key = (
-
-                st.session_state.search_id,
-
-                selected_product["product_id"],
-
-            )
-
-            already_saved = (
-
-                feedback_key
-
-                in st.session_state.submitted_feedback
-
-            )
-
-            if already_saved:
-
-                st.success(
-
-                    "Feedback already saved "
-
-                    "for this search and product."
-
-                )
-
-            if st.button(
-
-                "Submit feedback",
-
-                disabled=(
-
-                    already_saved
-
-                    or feedback is None
-
-                ),
-
-            ):
-
-                try:
-
-                    save_feedback(
-
-                        query=st.session_state.search_query,
-
-                        product_id=selected_product["product_id"],
-
-                        similarity_score=selected_product[
-                            "similarity_score"
-                        ],
-
-                        feedback=mapping[feedback],
-
-                    )
-
-                    st.session_state.submitted_feedback.add(
-
-                        feedback_key
-
-                    )
-
-                    st.success(
-
-                        "Feedback saved successfully!"
-
-                    )
-
-                except Exception as error:
-
-                    st.error(
-
-                        "Unable to save feedback."
-
-                    )
-
-                    print(
-
-                        f"Feedback error: {error}"
-
-                    )
-
-
+result = st.session_state.search_result
+active_mode = st.session_state.search_mode
+searched = bool(st.session_state.search_query)
+is_agentic = active_mode == "Agentic Search"
+is_direct = active_mode == "Direct Retrieval"
+
+if not searched:
+    st.info("Enter a product description to start searching.")
+    st.markdown("**Try an example**")
+    a, b, c = st.columns(3)
+    a.code("Cnk croc effect chain strap crossbody bag")
+    b.code("train_1220997311")
+    c.code("Women's handbag under 500 rupees")
 else:
+    if result is None:
+        verified = []
+    elif is_agentic:
+        verified = unique_products(result.get("approved_products", []))
+    else:
+        verified = unique_products(result.get("retrieved_products", []))
 
-    st.info(
+    verified_ids = {p["product_id"] for p in verified}
+    decision = result.get("decision", "unknown") if result is not None else "direct_retrieval"
 
-        "Enter a product description "
+    st.subheader("Search overview")
+    st.caption(f"{active_mode} · {st.session_state.search_query}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Retrieved candidates", len(products))
+    c2.metric("Verified products", len(verified) if result is not None else "—")
+    c3.metric("Decision", decision.replace("_", " ").title())
 
-        "or product ID to start searching."
+    if is_direct:
+        st.subheader("Product results")
+        st.caption("Similarity is a ranking score, not a match probability.")
+        if products:
+            show_product(products[0], index=1, mode=active_mode)
+            if len(products) > 1:
+                with st.expander(f"View other retrieved candidates ({len(products) - 1})"):
+                    for index, product in enumerate(products[1:], 2):
+                        show_product(product, index=index, mode=active_mode)
+        else:
+            st.info("No products were returned.")
+    else:
+        st.subheader("Agent recommendation" if is_agentic else "AI recommendation")
 
-    )
+        if verified:
+            for index, product in enumerate(verified, 1):
+                show_product(product, index=index if len(verified) > 1 else None, verified=True)
+        elif decision == "insufficient_evidence":
+            st.warning("No verified catalogue evidence was available.")
+        else:
+            st.caption("No verified products were returned.")
 
+        with st.expander("Read full AI response", expanded=not bool(verified)):
+            st.write(result.get("answer") or "No answer returned.")
 
-# --------------------------------
-# FOOTER
-# --------------------------------
+        if verified:
+            st.caption("Verified evidence still requires human review.")
+
+        if products:
+            with st.expander(f"View retrieved candidates ({len(products)})"):
+                st.caption("Similarity is a ranking score, not a match probability.")
+                for index, product in enumerate(products, 1):
+                    show_product(
+                        product,
+                        index=index,
+                        verified=product["product_id"] in verified_ids,
+                        mode=active_mode,
+                    )
+        elif verified:
+            st.caption("No similarity-ranked search candidates were returned.")
+        else:
+            st.caption("No similarity-ranked candidates were returned.")
+
+    if products:
+        with st.expander("Give product feedback", expanded=False):
+            show_feedback(
+                products,
+                st.session_state.search_id,
+                st.session_state.search_query,
+            )
+
+    detail_label = "Agent execution trace" if is_agentic else "Technical details"
+    with st.expander(detail_label, expanded=False):
+        if is_agentic:
+            show_agent_trace(result)
+        else:
+            st.write(f"Search mode: {active_mode}")
+            st.write(f"Candidates retrieved: {len(products)}")
+            st.write(f"Similarity threshold: {SIMILARITY_THRESHOLD:.2f}")
+        if result is not None:
+            st.write(f"Guardrail decision: {decision}")
+            st.write(f"Reason: {result.get('reason') or 'No reason provided.'}")
+            st.write(f"Verified evidence: {len(verified)}")
 
 st.divider()
-
-st.caption(
-
-    "CLIP · LangGraph · Claude · "
-
-    "RAG · Agentic AI · Guardrails · "
-
-    "Human Feedback"
-
-)
+st.caption("CLIP · LangGraph · Claude · RAG · Guardrails · Human Feedback")

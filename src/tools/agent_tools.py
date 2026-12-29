@@ -75,6 +75,52 @@ def get_approved_product_ids(state):
     return approved_ids
 
 
+def add_image_metadata(products):
+    """
+    Add catalogue image filenames to products
+    that have already passed retrieval guardrails.
+    """
+
+    if not products:
+        return products
+
+    df = pd.read_csv(
+        CSV_PATH
+    ).head(NUM_PRODUCTS)
+
+    df["posting_id"] = df["posting_id"].astype(str)
+
+    catalogue = df.set_index(
+        "posting_id"
+    )
+
+    enriched_products = []
+
+    for product in products:
+
+        enriched_product = product.copy()
+
+        product_id = str(
+            product["product_id"]
+        )
+
+        if product_id in catalogue.index:
+
+            image = catalogue.loc[
+                product_id,
+                "image",
+            ]
+
+            if pd.notna(image):
+                enriched_product["image"] = str(image)
+
+        enriched_products.append(
+            enriched_product
+        )
+
+    return enriched_products
+
+
 @tool
 def search_products(
     query: str,
@@ -85,7 +131,8 @@ def search_products(
     language product description.
 
     Returns only products approved by retrieval
-    guardrails.
+    guardrails, enriched with catalogue image
+    filenames when available.
     """
 
     original_query = state["messages"][0].content
@@ -104,6 +151,12 @@ def search_products(
         )
     )
 
+    # Enrich only the products that passed
+    # the existing retrieval guardrails.
+    approved_products = add_image_metadata(
+        approved_products
+    )
+
     print(
         f"Products retrieved: {len(products)}"
     )
@@ -119,6 +172,11 @@ def search_products(
 
     print(
         f"Reason: {reason}"
+    )
+
+    print(
+        "Products with image metadata: "
+        f"{sum(bool(p.get('image')) for p in approved_products)}"
     )
 
     return approved_products
@@ -191,6 +249,8 @@ def get_product_by_id(
         CSV_PATH
     ).head(NUM_PRODUCTS)
 
+    df["posting_id"] = df["posting_id"].astype(str)
+
     result = df[
         df["posting_id"] == product_id
     ]
@@ -217,7 +277,9 @@ def get_product_by_id(
         "title": str(
             product["title"]
         ),
-        "image": str(
-            product["image"]
+        "image": (
+            str(product["image"])
+            if pd.notna(product["image"])
+            else None
         ),
     }

@@ -500,22 +500,27 @@ def run_agent(query: str) -> dict:
     # Capture tool calls and execution results.
     for message in result["messages"]:
 
+        # Tools selected by Claude.
         if isinstance(message, AIMessage):
 
             for call in message.tool_calls:
 
                 tool_calls.append(
                     {
+                        "tool_call_id": call.get("id"),
                         "tool_name": call["name"],
                         "arguments": call["args"],
                     }
                 )
 
+        # Tools executed by LangGraph.
         if isinstance(message, ToolMessage):
 
             tool_results.append(
                 {
+                    "tool_call_id": message.tool_call_id,
                     "tool_name": message.name,
+                    "status": message.status,
                     "result": message.content,
                 }
             )
