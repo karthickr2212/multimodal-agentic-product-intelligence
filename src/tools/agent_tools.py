@@ -1,51 +1,223 @@
+import json
+import re
+from typing import Annotated
+
 import pandas as pd
 
+from langchain_core.messages import ToolMessage
 from langchain_core.tools import tool
 
+from langgraph.prebuilt import InjectedState
+
 from src.tools.text_retrieval_tool import (
-    search_products_by_text
+    search_products_by_text,
+)
+
+from src.guardrails.product_guardrails import (
+    apply_retrieval_guardrails,
 )
 
 
+CSV_PATH = "data/raw/train.csv"
+NUM_PRODUCTS = 2000
+
+
+def parse_tool_content(content):
+    """Convert serialized tool results into Python objects."""
+
+    if isinstance(content, str):
+
+        try:
+            return json.loads(content)
+
+        except json.JSONDecodeError:
+            return None
+
+    return content
+
+
+def get_approved_product_ids(state):
+    """Collect product IDs from approved search results."""
+
+    approved_ids = set()
+
+    for message in state["messages"]:
+
+        if not isinstance(message, ToolMessage):
+            continue
+
+        if message.name != "search_products":
+            continue
+
+        if message.status == "error":
+            continue
+
+        products = parse_tool_content(
+            message.content
+        )
+
+        if not isinstance(products, list):
+            continue
+
+        for product in products:
+
+            if isinstance(product, dict):
+
+                product_id = product.get(
+                    "product_id"
+                )
+
+                if product_id:
+                    approved_ids.add(
+                        str(product_id)
+                    )
+
+    return approved_ids
+
+
 @tool
-def search_products(query: str) -> list[dict]:
-    """Search the product catalogue using a natural
-    language product description and return the
-    five most similar products.
+def search_products(
+    query: str,
+    state: Annotated[dict, InjectedState],
+) -> list:
+    """
+    Search the product catalogue using a natural
+    language product description.
+
+    Returns only products approved by retrieval
+    guardrails.
     """
 
-    print("\nExecuting text retrieval tool...")
+    original_query = state["messages"][0].content
 
-    return search_products_by_text(
+    print("\nExecuting search_products tool")
+
+    products = search_products_by_text(
         query=query,
-        top_k=5
+        top_k=5,
     )
 
+    approved_products, decision, reason = (
+        apply_retrieval_guardrails(
+            query=original_query,
+            products=products,
+        )
+    )
+
+    print(
+        f"Products retrieved: {len(products)}"
+    )
+
+    print(
+        f"Products approved: "
+        f"{len(approved_products)}"
+    )
+
+    print(
+        f"Guardrail decision: {decision}"
+    )
+
+    print(
+        f"Reason: {reason}"
+    )
+
+    return approved_products
+
 
 @tool
-def get_product_by_id(product_id: str) -> dict:
-    """Find the exact catalogue record for a given
-    product posting ID. Use this when the user
-    provides a specific product ID.
+def get_product_by_id(
+    product_id: str,
+    state: Annotated[dict, InjectedState],
+) -> dict:
+    """
+    Retrieve verified catalogue metadata for
+    an exact product ID.
+
+    Only use a product ID explicitly provided
+    by the user or previously approved by the
+    search_products tool.
     """
 
-    print("\nExecuting product ID lookup tool...")
+    print("\nExecuting get_product_by_id tool")
 
-    df = pd.read_csv(
-        "data/raw/train.csv"
-    ).head(2000)
+    if (
+        not isinstance(product_id, str)
+        or not product_id.strip()
+    ):
 
-    product = df[df["posting_id"] == product_id]
-
-    if product.empty:
         return {
-            "error": "Product ID not found in the catalogue."
+            "error": "Invalid product ID."
         }
 
-    row = product.iloc[0]
+    product_id = product_id.strip()
+
+    original_query = state["messages"][0].content
+
+    # Extract IDs explicitly supplied by the user.
+    user_product_ids = set(
+        re.findall(
+            r"\btrain_\d+\b",
+            original_query,
+        )
+    )
+
+    # IDs that passed retrieval guardrails.
+    approved_product_ids = (
+        get_approved_product_ids(state)
+    )
+
+    # Prevent bypassing the retrieval threshold.
+    if (
+        product_id not in user_product_ids
+        and product_id not in approved_product_ids
+    ):
+
+        print(
+            "Guardrail blocked unauthorized "
+            f"product lookup: {product_id}"
+        )
+
+        return {
+            "error": (
+                "Product ID was not explicitly "
+                "provided by the user and was "
+                "not approved by retrieval "
+                "guardrails."
+            )
+        }
+
+    # Exact catalogue lookup.
+    df = pd.read_csv(
+        CSV_PATH
+    ).head(NUM_PRODUCTS)
+
+    result = df[
+        df["posting_id"] == product_id
+    ]
+
+    if result.empty:
+
+        return {
+            "error": (
+                "Product ID not found "
+                "in the catalogue."
+            )
+        }
+
+    product = result.iloc[0]
+
+    print(
+        f"Verified product: {product_id}"
+    )
 
     return {
-        "product_id": str(row["posting_id"]),
-        "title": str(row["title"]),
-        "image": str(row["image"])
+        "product_id": str(
+            product["posting_id"]
+        ),
+        "title": str(
+            product["title"]
+        ),
+        "image": str(
+            product["image"]
+        ),
     }

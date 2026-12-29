@@ -47,6 +47,10 @@ class RAGState(TypedDict):
 
     query: str
 
+    # All products returned by CLIP retrieval
+    raw_products: list[dict]
+
+    # Only products approved by retrieval guardrails
     retrieved_products: list[dict]
 
     answer: str
@@ -104,7 +108,10 @@ def retrieval_node(state: RAGState):
 
     if not is_valid:
 
+        print("\nQuery validation failed.")
+
         return {
+            "raw_products": [],
             "retrieved_products": [],
             "decision": "invalid_input",
             "reason": message,
@@ -134,7 +141,11 @@ def retrieval_node(state: RAGState):
 
     print(f"Reason: {reason}")
 
+    # Preserve all retrieved candidates for human review.
+    # Only valid_products will be passed to Claude.
+
     return {
+        "raw_products": products,
         "retrieved_products": valid_products,
         "decision": decision,
         "reason": reason,
@@ -162,8 +173,27 @@ def generation_node(state: RAGState):
             "answer": (
                 "Unable to provide a reliable "
                 "recommendation.\n\n"
-                f"Reason: {state['reason']}"
+                f"Reason: {state['reason']}\n\n"
+                "The retrieved candidates are available "
+                "for human review."
             ),
+        }
+
+    # Additional safety check
+    if not state["retrieved_products"]:
+
+        print("\nNo approved products available.")
+
+        print("Skipping Claude API call.")
+
+        return {
+            "answer": (
+                "Unable to provide a reliable "
+                "recommendation because no catalogue "
+                "products passed the retrieval guardrails."
+            ),
+            "decision": "insufficient_evidence",
+            "reason": "No approved catalogue evidence.",
         }
 
     print("\nStage 4: Generating grounded response...")
@@ -297,6 +327,7 @@ if __name__ == "__main__":
     result = rag_pipeline.invoke(
         {
             "query": query,
+            "raw_products": [],
             "retrieved_products": [],
             "answer": "",
             "decision": "",
@@ -316,7 +347,21 @@ if __name__ == "__main__":
 
     print("\n" + "=" * 60)
 
-    print("RETRIEVED EVIDENCE")
+    print("RAW RETRIEVED CANDIDATES")
+
+    print("=" * 60)
+
+    print(
+        json.dumps(
+            result["raw_products"],
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+
+    print("\n" + "=" * 60)
+
+    print("GUARDRAIL-APPROVED EVIDENCE")
 
     print("=" * 60)
 

@@ -1,220 +1,205 @@
-
 # Multimodal Agentic Product Intelligence System
 
-## Overview
-
-An end-to-end Multimodal Agentic AI system designed
-to identify matching and duplicate product listings
-using image, text, audio and video inputs.
+An AI-powered product discovery and catalogue intelligence system that retrieves relevant products using text, images, audio, and video, with LLM-based reasoning, guardrails, evaluation, and human feedback.
 
 ## Problem Statement
 
-E-commerce platforms contain multiple listings of
-identical products with different images and descriptions.
+E-commerce catalogues contain visually and semantically similar product listings. Identifying relevant products requires understanding product titles, visual characteristics, and contextual information.
 
-This project aims to build an intelligent system that
-understands multiple input modalities, retrieves similar
-products, evaluates matches and explains its decisions.
+This project explores how multimodal retrieval and agentic AI can support product discovery and human-assisted matching.
+
+## Architecture
+
+```text
+Text ───────────────────┐
+Image ──────────────────┤
+Audio → Speech-to-Text ─┤
+Video → Frame Extraction┘
+            ↓
+       CLIP Embeddings
+            ↓
+     Catalogue Retrieval
+            ↓
+     Similarity Guardrails
+            ↓
+   ┌────────┴─────────┐
+   ↓                  ↓
+Approved Evidence   Abstention
+   ↓
+Claude Reasoning
+   ↓
+Output Validation
+   ↓
+Streamlit Interface
+   ↓
+Human Feedback
+```
+
+## Features
+
+- TF-IDF text retrieval
+- CLIP image retrieval
+- CLIP text retrieval
+- Multimodal similarity fusion
+- Audio-based product search
+- Video-based product search
+- Claude tool calling
+- LangGraph agent orchestration
+- Retrieval-augmented generation
+- Input, retrieval, and output guardrails
+- Similarity threshold calibration
+- Human feedback collection
+- Retrieval evaluation framework
 
 ## Technology Stack
 
-- Python
-- CLIP
-- OpenCV
-- FAISS
-- LangGraph
-- OpenAI API
-- RAG
-- Streamlit
-
-## Project Status
-
-Day 1 - Project initialization and environment setup.
+| Component | Technology |
+|---|---|
+| Programming | Python |
+| Text baseline | TF-IDF |
+| Multimodal embeddings | OpenAI CLIP |
+| Audio processing | Faster-Whisper |
+| Video processing | OpenCV |
+| LLM | Anthropic Claude |
+| Agent orchestration | LangGraph |
+| Retrieval | Cosine similarity |
+| Frontend | Streamlit |
+| Evaluation | scikit-learn, unittest |
+| Feedback storage | CSV |
 
 ## Dataset
 
-Shopee Product Matching Dataset:
-https://www.kaggle.com/competitions/shopee-product-matching/data
+Shopee Product Matching dataset from Kaggle.
 
-## Project Scope
+The dataset contains 34,250 training records with product images, titles, and label groups.
 
-- Image-based product matching
-- Text-based product matching
-- Audio-based product search
-- Video-based product search
-- Agentic workflow and tool calling
-- RAG-based explanations
-- Evaluation and guardrails
+The current prototype uses the first 2,000 products for retrieval experiments.
 
-## Baseline Evaluation - TF-IDF
+Audio and video are supported as query modalities; they are not native modalities of the Shopee training dataset.
 
-Dataset: Shopee Product Matching
+## Retrieval Benchmark
 
-Catalogue subset: 2,000 products
-Evaluation queries: 100
-Retrieval: TF-IDF + Cosine Similarity
-Top K: 5
+Preliminary evaluation on 100 eligible queries from a 2,000-product catalogue.
 
-| Metric | Score |
-|--------|-------|
-| Hit Rate@5 | 0.9600 |
-| Precision@5 | 0.2740 |
-| Recall@5 | 0.9425 |
-| MRR | 0.8839 |
+| Model | Hit Rate@5 | Precision@5 | Recall@5 | MRR |
+|---|---:|---:|---:|---:|
+| TF-IDF | 0.96 | 0.274 | 0.9425 | 0.8839 |
+| CLIP Image | 0.86 | 0.238 | 0.8292 | 0.8287 |
+| CLIP Text | 0.84 | 0.228 | 0.8092 | 0.7224 |
+| Multimodal Fusion (50/50) | 0.97 | 0.266 | 0.9400 | 0.9333 |
 
-These are preliminary results obtained using the first 100 eligible queries
-from a 2,000-product subset. The baseline will be compared against
-image embeddings, semantic text embeddings, and multimodal fusion.
+The equal-weight multimodal fusion achieved the highest Hit Rate and MRR in the initial experiments. TF-IDF achieved slightly higher Precision and Recall.
 
-## Baseline Evaluation - CLIP Image Retrieval
+## Guardrails
 
-Model: openai/clip-vit-base-patch32
+- Validate user input.
+- Filter candidates using a similarity threshold.
+- Prevent unsupported pricing claims.
+- Validate generated product IDs against retrieved evidence.
+- Abstain when sufficient evidence is unavailable.
+- Retain raw candidates for human review.
 
-Catalogue subset: 2,000 products
-Evaluation queries: 100
-Embedding dimension: 512
-Similarity: Cosine similarity
-Top K: 5
+The experimental similarity threshold is 0.85, selected using a calibration subset.
 
-| Metric | Score |
-|--------|-------|
-| Hit Rate@5 | 0.8600 |
-| Precision@5 | 0.2380 |
-| Recall@5 | 0.8292 |
-| MRR | 0.8287 |
+## Human Feedback
 
-CLIP image retrieval performed slightly worse than TF-IDF title
-retrieval on this preliminary evaluation set. This suggests that
-product titles contain useful identifying information. Combining
-text and image representations may improve retrieval performance.
+Users can classify retrieved candidates as:
 
-## Day 6 - Audio-Based Product Retrieval
+- Match
+- Not Match
+- Unsure
 
-Implemented audio-based product retrieval using Faster-Whisper
-and CLIP text embeddings.
+Feedback is stored for analysis and future model improvement. It represents user-perceived relevance, not necessarily verified duplicate-product labels.
 
-Pipeline:
-- Accept audio query
-- Convert speech to text using Faster-Whisper
-- Generate 512-dimensional CLIP text embedding
-- Compare against catalogue embeddings using cosine similarity
-- Retrieve top 5 matching products
+## Project Structure
 
-Tested with 2,000 catalogue products.
+```text
+multimodal-agentic-product-intelligence/
+├── src/
+│   ├── agents/
+│   ├── audio/
+│   ├── evaluation/
+│   ├── feedback/
+│   ├── guardrails/
+│   ├── retrieval/
+│   ├── tools/
+│   └── video/
+├── data/
+│   ├── raw/
+│   ├── processed/
+│   └── feedback/
+├── streamlit_app.py
+├── requirements.txt
+├── .env.example
+├── .gitignore
+└── README.md
+```
 
-Example query:
-"Find a women's black handbag with shoulder strap."
+## Installation
 
-Successfully retrieved semantically similar handbag and
-crossbody bag products.
+```bash
+git clone https://github.com/karthickr2212/multimodal-agentic-product-intelligence.git
+cd multimodal-agentic-product-intelligence
 
-Current limitations:
-- Speech transcription errors
-- Multilingual catalogue challenges
-- Semantic similarity does not guarantee exact product matching
+python -m venv myenv
+python -m pip install -r requirements.txt
+```
 
-## Day 7 - Video-Based Product Retrieval
+Download the Shopee Product Matching dataset from Kaggle and place the required files under `data/raw/`.
 
-Implemented video-based product retrieval using OpenCV
-and CLIP image embeddings.
+Configure the Anthropic API key in a local `.env` file:
 
-Pipeline:
-- Accept product video as input
-- Extract 5 evenly distributed video frames using OpenCV
-- Generate 512-dimensional CLIP embeddings for each frame
-- Aggregate frame embeddings using mean pooling
-- Normalize the video-level embedding
-- Compare against catalogue image embeddings
-- Retrieve top 5 visually similar products
+```text
+ANTHROPIC_API_KEY=your_api_key
+```
 
-Test results:
-- Total video frames: 237
-- Extracted frames: 5
-- Catalogue products: 2,000
-- Top similarity score: 0.8481
-- Top 3 results were bag-related products
+Generate the required catalogue embeddings before launching the application.
 
-Current limitations:
-- Requires clear product visibility
-- Background and unrelated objects may affect retrieval
-- External test videos do not provide exact-match ground truth
-- No temporal action understanding
+## Run the Application
 
-## Day 8 – Tool Calling AI Agent
+```bash
+python -m streamlit run streamlit_app.py
+```
 
-- Integrated Anthropic Claude API.
-- Converted CLIP text retrieval into a reusable tool.
-- Registered retrieval tool using a JSON input schema.
-- Implemented LLM-based tool selection.
-- Implemented the complete tool-calling execution loop.
-- Generated grounded natural language responses using
-  retrieved catalogue data.
-- Successfully tested end-to-end product retrieval.
+The application supports direct retrieval and AI-assisted search.
 
-## Day 9 – LangGraph Multi-Tool Agent
+## Evaluation
 
-- Implemented a stateful LangGraph workflow.
-- Created an LLM reasoning node and tool execution node.
-- Implemented conditional tool routing.
-- Registered semantic product search and exact ID lookup.
-- Tested dynamic tool selection.
-- Reduced redundant tool executions through prompt
-  optimization.
-- Successfully tested both retrieval paths.
+Run the retrieval evaluation harness:
 
-## Day 10 – RAG Pipeline
+```bash
+python -m src.evaluation.evaluation_harness
+```
 
-Implemented an explicit LangGraph-based Retrieval-Augmented
-Generation pipeline for grounded product recommendations.
+Run guardrail regression tests:
 
-Architecture:
-- User query
-- CLIP text embedding
-- Semantic catalogue retrieval
-- Top-5 evidence retrieval
-- Claude grounded generation
+```bash
+python -m unittest discover -s src/evaluation -p "test_*.py" -v
+```
 
-Features:
-- Mandatory retrieval before generation
-- Evidence-based product recommendations
-- Handling of missing catalogue information
-- LLM token usage tracking
-- Fixed LangGraph workflow
+Analyze collected feedback:
 
-Limitations:
-- Text-based retrieval only
-- Limited catalogue metadata
-- No automated grounding evaluation yet
+```bash
+python -m src.evaluation.feedback_analysis
+```
 
-### Grounding Test
+## Limitations
 
-Query: Find a women's handbag under 500 rupees.
+- Retrieval experiments use a subset of the full dataset.
+- The evaluation sample is small and not group-independent.
+- CLIP may miss product-specific identifiers.
+- Similarity scores are not probabilities.
+- Audio transcription and video frame selection can introduce errors.
+- The feedback sample is currently too small to establish accuracy.
+- The system is a prototype and requires further validation before production deployment.
 
-The pipeline correctly identified missing pricing metadata,
-rejected unsupported price claims, detected an irrelevant
-retrieved product, and highlighted catalogue language mismatch.
+## Future Improvements
 
-## Day 11 – Guardrails
-
-Implemented programmatic guardrails for the RAG pipeline.
-
-### Features
-
-- User input validation
-- Similarity threshold filtering
-- Missing pricing metadata detection
-- Generated product ID validation
-- Automatic abstention
-- Human-review decision routing
-- LLM token consumption optimization
-
-### Test Results
-
-| Scenario | Result | Tokens |
-|---|---|---:|
-| Missing price metadata | Insufficient evidence | 0 |
-| Valid product query | Human review | 831 |
-| Empty query | Invalid input | 0 |
-
-The current similarity threshold of 0.75 is experimental
-and requires calibration using labeled evaluation data.
+- Evaluate on the full catalogue.
+- Introduce group-aware train and evaluation splits.
+- Add dedicated duplicate-product classification.
+- Integrate a vector database.
+- Support image and video queries directly in the agent workflow.
+- Expand automated tests and guardrails.
+- Incorporate verified human feedback into model improvement.
+- Deploy the application to a cloud environment.
