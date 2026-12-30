@@ -1,21 +1,12 @@
+numpy==2.5.5
+pandas==3.1.2
+pillow==13.0.0
+streamlit==1.69.0
+python-dotenv==1.2.4
 
-numpy
-pandas
-matplotlib
-seaborn
- scikit-learn==1.7.2
-pillow
-opencv-python
-streamlit
-python-dotenv
-pytest
-tqdm
-torch
-transformers
-faster-whisper
+torch==2.16.0
+transformers==5.27.1
 
-anthropic
-python-dotenv
-langgraph
-langchain-anthropic
-streamlit
+langgraph==1.3.6
+langchain-anthropic==1.9.3
+anthropic==2.25.0

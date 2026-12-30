@@ -1,0 +1,21 @@
+
+numpy
+pandas
+matplotlib
+seaborn
+ scikit-learn==1.7.2
+pillow
+opencv-python
+streamlit
+python-dotenv
+pytest
+tqdm
+torch
+transformers
+faster-whisper
+
+anthropic
+python-dotenv
+langgraph
+langchain-anthropic
+streamlit

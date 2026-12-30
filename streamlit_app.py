@@ -1,3 +1,4 @@
+from src.config import CSV_PATH, IMAGE_DIR
 import json
 import logging
 from pathlib import Path
@@ -19,9 +20,7 @@ st.set_page_config(
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parent
-IMAGE_DIR = PROJECT_ROOT / "data" / "raw" / "train_images"
-CSV_PATH = PROJECT_ROOT / "data" / "raw" / "train.csv"
-NUM_PRODUCTS = 2000
+from src.config import CSV_PATH, IMAGE_DIR, NUM_PRODUCTS
 
 MODES = ["Direct Retrieval", "AI-Assisted Search", "Agentic Search"]
 DESCRIPTIONS = {
